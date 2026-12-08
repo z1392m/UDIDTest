@@ -1,0 +1,39 @@
+name: Build offline test library
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/host
+      - run: ctest --test-dir build/host --output-on-failure
+  android:
+    needs: host-tests
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a]
+    env:
+      NDK_VERSION: '27.2.12479018'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Android NDK
+        run: sdkmanager "ndk;${NDK_VERSION}"
+      - name: Configure
+        run: |
+          cmake -S . -B build/android \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=${{ matrix.abi }} \
+            -DANDROID_PLATFORM=android-21 \
+            -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build/android --parallel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-test-${{ matrix.abi }}
+          path: build/android/libpatcher.so
+          if-no-files-found: error
